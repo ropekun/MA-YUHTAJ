@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ma Yuhtaj li Man Yahtaj – Perpustakaan Kitab Online</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2ef;--card:#fff;--ink:#14231f;--mute:#5d6e68;--line:#d3ddd8;--brand:#0e5a4f;--brand2:#0a4239;--gold:#b88a2e}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1714;--card:#14231f;--ink:#e6efeb;--mute:#93a79f;--line:#26403a;--brand:#3fb59f;--brand2:#2c8c7a;--gold:#d9ac55}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3",system-ui,sans-serif}
+header{background:var(--brand2);color:#fff;padding:36px 20px 28px;text-align:center;border-bottom:4px solid var(--gold)}
+header h1{margin:0;font:700 clamp(28px,6vw,46px)/1.2 Amiri,serif}
+header p{margin:6px 0 0;opacity:.85}
+.wrap{max-width:1000px;margin:0 auto;padding:0 16px}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin:-22px auto 16px;position:relative}
+.tools input,.tools select{font:inherit;padding:13px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.tools input{flex:1 1 260px}
+.tools input:focus,.tools select:focus,button:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+#count{color:var(--mute);margin:0 0 10px;font-size:14px}
+.list{display:grid;gap:10px;padding:0;margin:0;list-style:none}
+.book{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-right:5px solid var(--brand);border-radius:10px;padding:14px 16px}
+.book h2{margin:0;font:700 22px/1.4 Amiri,serif}
+.book .meta{color:var(--mute);font-size:14px}
+.act{display:flex;gap:8px}
+.btn{font:600 14px inherit;font-family:inherit;padding:9px 14px;border-radius:8px;border:1px solid var(--brand);background:transparent;color:var(--brand);text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn.fill{background:var(--brand);color:#fff}
+.pager{display:flex;justify-content:center;align-items:center;gap:14px;margin:22px 0 40px}
+.pager button{padding:9px 16px}
+.pager button:disabled{opacity:.4;cursor:default}
+.empty{text-align:center;color:var(--mute);padding:40px 0}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;flex-direction:column;z-index:9}
+#modal.on{display:flex}
+#modal .bar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;background:var(--brand2);color:#fff}
+#modal iframe{flex:1;border:0;background:#fff}
+@media(max-width:560px){.book{grid-template-columns:1fr}.act{justify-content:flex-start}}
+</style>
+</head>
+<body>
+<header>
+<h1>ما يحتاج لمن يحتاج</h1>
+<p>Ma Yuhtaj li Man Yahtaj · Perpustakaan kitab online</p>
+</header>
+<main class="wrap">
+<div class="tools">
+<input id="q" type="search" placeholder="Cari judul atau penulis (Arab atau Latin)…" aria-label="Cari kitab" autocomplete="off">
+<select id="cat" aria-label="Kategori"><option value="">Semua kategori</option></select>
+</div>
+<p id="count" aria-live="polite">Memuat katalog…</p>
+<ul class="list" id="list"></ul>
+<div class="pager"><button class="btn" id="prev">Sebelumnya</button><span id="pg"></span><button class="btn" id="next">Berikutnya</button></div>
+</main>
+<div id="modal" role="dialog" aria-label="Baca kitab">
+<div class="bar"><strong id="mt"></strong><span><a class="btn" id="md" style="color:#fff;border-color:#fff" download>Unduh PDF</a> <button class="btn" id="mc" style="color:#fff;border-color:#fff">Tutup</button></span></div>
+<iframe id="fr" title="Pembaca PDF"></iframe>
+</div>
+<script>
+const PER=50, CATALOG='catalog.json';
+// Isi dengan alamat server PDF Anda, mis. 'https://kitab.example.com/' (wajib untuk APK)
+const PDF_BASE='';
+const abs=u=>/^https?:/.test(u)?u:PDF_BASE+u;
+const native=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+const openExt=u=>Capacitor.Plugins.Browser.open({url:u});
+let books=[], view=[], page=1;
+const $=id=>document.getElementById(id);
+// buang harakat & samakan huruf Arab agar pencarian toleran
+const norm=s=>(s||'').toLowerCase().replace(/[\u064B-\u0652\u0640]/g,'').replace(/[إأآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function load(){
+  try{
+    const r=await fetch(CATALOG); if(!r.ok) throw 0;
+    books=await r.json();
+  }catch(e){ $('count').textContent='Katalog tidak bisa dimuat. Jalankan lewat web server (bukan file://) dan pastikan catalog.json ada.'; return; }
+  books.forEach(b=>b._s=norm([b.title,b.author,b.category].join(' ')));
+  const cats=[...new Set(books.map(b=>b.category).filter(Boolean))].sort();
+  $('cat').innerHTML='<option value="">Semua kategori</option>'+cats.map(c=>`<option>${esc(c)}</option>`).join('');
+  filter();
+}
+function filter(){
+  const q=norm($('q').value.trim()), c=$('cat').value;
+  const terms=q.split(/\s+/).filter(Boolean);
+  view=books.filter(b=>(!c||b.category===c)&&terms.every(t=>b._s.includes(t)));
+  page=1; render();
+}
+function render(){
+  const pages=Math.max(1,Math.ceil(view.length/PER));
+  const items=view.slice((page-1)*PER,page*PER);
+  $('count').textContent=view.length.toLocaleString('id-ID')+' kitab ditemukan';
+  $('list').innerHTML=items.length?items.map((b,i)=>`<li class="book"><div><h2 dir="auto">${esc(b.title)}</h2><div class="meta">${esc(b.author||'Penulis tidak diketahui')}${b.category?' · '+esc(b.category):''}</div></div><div class="act"><button class="btn" data-r="${(page-1)*PER+i}">Baca</button><a class="btn fill" href="${esc(abs(b.pdf))}" data-d="1" download>Unduh PDF</a></div></li>`).join(''):'<li class="empty">Tidak ada kitab yang cocok. Coba kata kunci lain.</li>';
+  $('pg').textContent='Halaman '+page+' dari '+pages;
+  $('prev').disabled=page<=1; $('next').disabled=page>=pages;
+}
+let t; $('q').oninput=()=>{clearTimeout(t);t=setTimeout(filter,200)};
+$('cat').onchange=filter;
+$('prev').onclick=()=>{page--;render();scrollTo(0,0)};
+$('next').onclick=()=>{page++;render();scrollTo(0,0)};
+$('list').onclick=e=>{
+  const d=e.target.closest('[data-d]');
+  if(d&&native){e.preventDefault();openExt(d.href);return}
+  const r=e.target.closest('[data-r]');if(!r)return;const b=view[+r.dataset.r],u=abs(b.pdf);
+  if(native){openExt('https://docs.google.com/gview?url='+encodeURIComponent(u));return}
+  $('mt').textContent=b.title;$('md').href=u;$('fr').src=u;$('modal').classList.add('on')};
+const close=()=>{$('modal').classList.remove('on');$('fr').src='about:blank'};
+$('mc').onclick=close; addEventListener('keydown',e=>e.key==='Escape'&&close());
+load();
+</script>
+</body>
+</html>
